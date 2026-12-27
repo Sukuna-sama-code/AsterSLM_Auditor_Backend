@@ -33,7 +33,7 @@ from . import prompt
 
 
 def web_search(query: str, max_results: int = 5) -> str:
-    """Searches the web using DuckDuckGo and returns relevant titles, URLs, and snippets.
+    """Searches the web and returns relevant titles, URLs, and snippets.
 
     Args:
         query: The search query string used to verify a claim or fact.
@@ -42,21 +42,47 @@ def web_search(query: str, max_results: int = 5) -> str:
     Returns:
         A formatted string containing search results, or an error message.
     """
+    tavily_key = os.getenv("TAVILY_API_KEY", "").strip()
+    if tavily_key:
+        try:
+            resp = httpx.post(
+                "https://api.tavily.com/search",
+                json={
+                    "api_key": tavily_key,
+                    "query": query,
+                    "max_results": max_results,
+                    "search_depth": "basic",
+                },
+                timeout=10.0,
+            )
+            resp.raise_for_status()
+            results = resp.json().get("results", [])
+            if results:
+                return "\n\n".join(
+                    f"Title: {item.get('title', 'Untitled')}\n"
+                    f"URL: {item.get('url', '')}\n"
+                    f"Snippet: {item.get('content', '')}"
+                    for item in results
+                )
+        except Exception as exc:
+            print(f"Tavily search failed, falling back to DDGS: {exc}")
+
     try:
-        results = DDGS(timeout=3).text(query, max_results=max_results)
+        results = DDGS(timeout=8).text(query, max_results=max_results)
     except Exception as exc:
-        return f"Search failed: {exc}"
+        return f"SEARCH_ERROR: Web search timed out or failed ({exc})."
 
     if not results:
-        return "No search results found."
+        return "SEARCH_ERROR: No web search results returned."
 
-    formatted = [
-        f"Title: {item.get('title', '')}\n"
+    return "\n\n".join(
+        f"Title: {item.get('title', 'Untitled')}\n"
         f"URL: {item.get('href', '')}\n"
         f"Snippet: {item.get('body', '')}"
         for item in results
-    ]
-    return "\n\n".join(formatted)
+    )
+
+
 class _TextExtractor(HTMLParser):
     _SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "footer"}
 
@@ -174,6 +200,8 @@ _EXTRA_INSTRUCTIONS = f"""
 * Cite exact clickable Markdown links formatted as [Title](URL) using only URLs actually returned by `web_search` or `fetch_webpage`. Never invent or guess a URL.
 * End your report with a `### References` section listing every source URL you used as bullet points.
   4. **Draft diff audit (message starts with `[DRAFT_DIFF_ONLY]`):** Compare the `Local Draft (Aster)` against the `Verified Ground Truth` provided in the message. Do NOT call `web_search` or `fetch_webpage`. Extract each distinct factual claim from the `Local Draft`, mark each as `Accurate`, `Partially Accurate`, or `Inaccurate` with a brief justification against the ground truth, include a short agreement count (e.g., `2/3 claims accurate`), and set `OVERALL VERDICT` accordingly (`Accurate` if all match, `Inaccurate` if any fail). Do not repeat the full ground truth or invent URLs.
+* **If `web_search` returns `SEARCH_ERROR` (or no usable results):** Do NOT guess from internal knowledge and do NOT write a `Verified Response`. Explicitly state that live web search could not be reached right now, list `OVERALL VERDICT: Unverified`, and leave `### References` empty.
+
 
 """
 
