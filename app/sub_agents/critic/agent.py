@@ -201,6 +201,7 @@ _EXTRA_INSTRUCTIONS = f"""
 * End your report with a `### References` section listing every source URL you used as bullet points.
   4. **Draft diff audit (message starts with `[DRAFT_DIFF_ONLY]`):** Compare the `Local Draft (Aster)` against the `Verified Ground Truth` provided in the message. Do NOT call `web_search` or `fetch_webpage`. Extract each distinct factual claim from the `Local Draft`, mark each as `Accurate`, `Partially Accurate`, or `Inaccurate` with a brief justification against the ground truth, include a short agreement count (e.g., `2/3 claims accurate`), and set `OVERALL VERDICT` accordingly (`Accurate` if all match, `Inaccurate` if any fail). Do not repeat the full ground truth or invent URLs.
 * **If `web_search` returns `SEARCH_ERROR` (or no usable results):** Do NOT guess from internal knowledge and do NOT write a `Verified Response`. Explicitly state that live web search could not be reached right now, list `OVERALL VERDICT: Unverified`, and leave `### References` empty.
+* **Required verdict line (never omit):** Always include a standalone line right before `### References` in this exact format: `OVERALL VERDICT: Accurate` (when supported by cited sources), `OVERALL VERDICT: Unverified` (when search failed or sources are inconclusive), or `OVERALL VERDICT: Inaccurate` (when an audited draft contradicts sources).
 
 
 """
