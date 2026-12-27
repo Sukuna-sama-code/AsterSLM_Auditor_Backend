@@ -173,6 +173,8 @@ _EXTRA_INSTRUCTIONS = f"""
 * Prioritize authoritative sources (official websites, major news outlets, academic institutions, or established encyclopedias) over unverified blogs or mirror sites.
 * Cite exact clickable Markdown links formatted as [Title](URL) using only URLs actually returned by `web_search` or `fetch_webpage`. Never invent or guess a URL.
 * End your report with a `### References` section listing every source URL you used as bullet points.
+  4. **Draft diff audit (message starts with `[DRAFT_DIFF_ONLY]`):** Compare the `Local Draft (Aster)` against the `Verified Ground Truth` provided in the message. Do NOT call `web_search` or `fetch_webpage`. Extract each distinct factual claim from the `Local Draft`, mark each as `Accurate`, `Partially Accurate`, or `Inaccurate` with a brief justification against the ground truth, include a short agreement count (e.g., `2/3 claims accurate`), and set `OVERALL VERDICT` accordingly (`Accurate` if all match, `Inaccurate` if any fail). Do not repeat the full ground truth or invent URLs.
+
 """
 
 
