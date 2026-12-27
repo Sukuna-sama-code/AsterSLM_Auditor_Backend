@@ -16,6 +16,11 @@
 
 import os
 from datetime import date
+from html.parser import HTMLParser
+import ipaddress
+from urllib.parse import urlparse
+import httpx
+
 
 
 from ddgs import DDGS
@@ -52,6 +57,71 @@ def web_search(query: str, max_results: int = 5) -> str:
         for item in results
     ]
     return "\n\n".join(formatted)
+class _TextExtractor(HTMLParser):
+    _SKIP_TAGS = {"script", "style", "noscript", "svg", "nav", "footer"}
+
+    def __init__(self):
+        super().__init__()
+        self._skip_depth = 0
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() in self._SKIP_TAGS:
+            self._skip_depth += 1
+
+    def handle_endtag(self, tag):
+        if tag.lower() in self._SKIP_TAGS and self._skip_depth > 0:
+            self._skip_depth -= 1
+
+    def handle_data(self, data):
+        if self._skip_depth == 0:
+            text = data.strip()
+            if text:
+                self._parts.append(text)
+
+    def get_text(self) -> str:
+        return "\n".join(self._parts)
+
+
+def _is_public_url(url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host == "localhost" or host.endswith((".local", ".internal")):
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return True
+
+
+def fetch_webpage(url: str, max_chars: int = 12000) -> str:
+    """Fetch and extract readable plain text from a public webpage URL."""
+    if not _is_public_url(url):
+        return "Blocked URL: only public http:// and https:// URLs are allowed."
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; AsterAuditor/1.0)"}
+        with httpx.Client(follow_redirects=True, timeout=10.0, headers=headers) as client:
+            resp = client.get(url)
+            resp.raise_for_status()
+        if not _is_public_url(str(resp.url)):
+            return "Blocked redirect to a non-public URL."
+        content_type = resp.headers.get("content-type", "")
+        if "text/html" not in content_type and "text/plain" not in content_type:
+            return f"Unsupported content type ({content_type}). Use web_search instead."
+        if "text/plain" in content_type:
+            text = resp.text.strip()
+        else:
+            parser = _TextExtractor()
+            parser.feed(resp.text)
+            text = parser.get_text()
+        if len(text) < 100:
+            return "Page returned little readable text (it may require JavaScript or login). Use web_search instead and note this limitation."
+        return f"URL: {resp.url}\n\n{text[:max_chars]}"
+    except Exception as e:
+        return f"Could not fetch URL ({e}). Use web_search to look up the page instead and note that the link could not be opened directly."
+
 
 
 def _render_reference(
@@ -95,10 +165,14 @@ _EXTRA_INSTRUCTIONS = f"""
 
 # Additional Rules
 * Today's date is {date.today().strftime('%B %d, %Y')}. Treat any date on or before today as the past or present, never as the future.
-* Always call `web_search` to verify factual, specific, or recent claims instead of relying solely on memory.
+* Handle the user's input using whichever mode applies:
+  1. **Question only (no draft answer provided):** Do NOT fail or refuse because an answer is missing, and do NOT mark OVERALL VERDICT as "Not Applicable" or "Inaccurate/Failed". Instead, call `web_search` to research the question, present the verified facts clearly, list the key verified claims you found with their verdicts (`Accurate` or `Unverified`), and set OVERALL VERDICT to `Accurate` (if supported by reliable sources) or `Unverified` (if sources are inconclusive).
+  2. **Link / URL analysis (user includes one or more URLs):** Call `fetch_webpage` on the provided URL(s) first. Summarize or analyze the actual contents based on the user's request, and use `web_search` to cross-check specific factual claims if helpful. If `fetch_webpage` cannot read the page, fall back to `web_search` and state clearly that the link could not be opened directly.
+  3. **Question + draft answer (both explicitly provided):** Audit the draft answer claim-by-claim as instructed above.
+* Always include a concise, well-written `### Verified Response` section with the complete answer or analysis so `reviser_agent` can present it cleanly to the user.
 * Prioritize authoritative sources (official websites, major news outlets, academic institutions, or established encyclopedias) over unverified blogs or mirror sites.
-* Cite exact clickable Markdown links formatted as [Title](URL) using only URLs actually returned by `web_search`. Never invent or guess a URL.
-* End your report with a `### Reference` section listing every source URL you used as bullet points.
+* Cite exact clickable Markdown links formatted as [Title](URL) using only URLs actually returned by `web_search` or `fetch_webpage`. Never invent or guess a URL.
+* End your report with a `### References` section listing every source URL you used as bullet points.
 """
 
 
@@ -106,6 +180,6 @@ critic_agent = Agent(
     model=os.getenv("MODEL_NAME"),
     name="critic_agent",
     instruction=prompt.CRITIC_PROMPT + _EXTRA_INSTRUCTIONS,
-    tools=[web_search],
+    tools=[web_search, fetch_webpage],
     after_model_callback=_render_reference,
 )
