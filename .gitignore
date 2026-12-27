@@ -1,0 +1,10 @@
+﻿# Secrets and local environment
+.env
+.env.*
+!.env.example
+.venv/
+
+# ADK local session data & Python cache
+.adk/
+__pycache__/
+*.py[cod]
